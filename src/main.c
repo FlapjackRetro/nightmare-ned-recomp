@@ -109,6 +109,7 @@ int main(void) {
     int unresolved = native32_bind(NED_BASE, g_shims, g_nshims);
     if (unresolved)
         fixes_log("nedrecomp: %d import(s) unresolved (see [bind] lines above)\n", unresolved);
+    fixes_patch_rdx();
 
     /* Lifted frames are much bigger than the originals: run on a large stack
      * (the host's own /STACK is small, see native32_hold_image). */

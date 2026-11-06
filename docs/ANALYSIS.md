@@ -72,6 +72,24 @@ desktop format through `0x10002C40` (8bpp -> 0, 16 -> by mask, 24 -> 3,
 from `IDirectDraw::GetDisplayMode`, so a DirectDraw wrapper that reports an
 8-bit mode (cnc-ddraw `fake_mode=640x480x8`) gets past it.
 
+### Presenters and the palette
+
+`0x10002810` picks RDX's presenter: DirectDraw if `LoadLibraryA("DDRAW.DLL")`
+works (`0x10004BA0`), else DCI (`DCIMAN32.DLL`, `0x10002950`), else GDI
+(`0x10002E60`). The GDI presenter takes the desktop depth from
+`GetDeviceCaps(BITSPIXEL)` and draws with `SetDIBitsToDevice` (`0x10004B6C`,
+`DIB_RGB_COLORS`); its colour table comes from the surface's own palette if
+it has one (flag `0x20`, entries at `+0x84`), else from
+`GetSystemPaletteEntries` -- empty on a 32-bit desktop.
+
+The game keeps its palette as 256 `PALETTEENTRY`s at `0x4C3740`, with a
+change block at `0x4C3730` (dirty flag, `+4` first entry, `+8` count). It
+reaches the screen only through the game's `FX_DDRAW_RENDER_CALLBACK`
+(`0x446A40`, installed in setup step E2): `IDirectDraw::CreatePalette`
+(`+0x14`, `DDPCAPS_8BIT | DDPCAPS_ALLOW256`), `IDirectDrawSurface::SetPalette`
+(`+0x7C`) on both surfaces, later `SetEntries`. `srfSetColor` is the clear
+colour, not a palette.
+
 ## The level-load crash
 
 Level graphics are loaded by a worker thread.

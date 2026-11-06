@@ -13,10 +13,10 @@ DISC_DIR is the CD (e.g. D:\\) or a copy of it. GAME_DIR is created. The script:
   * lays them out as GAME_DIR\\{Data,Sound,Video,Save}
   * writes ned.ini and rdx_effects.reg into GAME_DIR
 
-It does NOT touch the registry or C:\\Windows. The retail NITENED.EXE reads
-%WINDIR%\\ned.ini only, so for the retail exe copy the generated ned.ini there
-and import rdx_effects.reg (both need admin). The recompiled build reads
-ned.ini from its own folder.
+It does NOT touch the registry or C:\\Windows. The recompiled build
+(nedrecomp.exe) needs neither: it reads ned.ini from its own folder and keeps
+the RDX effect registrations in HKCU itself. Only the retail NITENED.EXE needs
+ned.ini copied to %WINDIR% and rdx_effects.reg imported (both admin).
 
 Every extracted file is checked against the size recorded in its archive.
 """
@@ -91,6 +91,10 @@ def write_ned_ini(game):
         # itself (12 fps); 0 turns pacing off.
         "[nedrecomp]",
         "FrameMs=83",
+        # gdi: present through RDX's GDI path with the game's palette -- no
+        # DirectDraw, no 8-bit desktop, no cnc-ddraw. ddraw: the original
+        # DirectDraw path (then cnc-ddraw with fake_mode=640x480x8 is needed).
+        "Display=gdi",
     ]
     with open(os.path.join(game, "ned.ini"), "w", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")

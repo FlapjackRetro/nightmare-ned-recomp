@@ -27,7 +27,8 @@ Fixes, as hand-written overrides of lifted functions or import shims:
 | 4 | Null-guard `objSetDestination` and friends | import shims on `dmix.dll` / `Dino2d.dll` | in `src/fixes.c` |
 | 5 | Wait for a load without spinning | override of `0x459170` | in `src/fixes.c` |
 | 6 | Frame pacing: at most one frame per 83 ms, the rate the game uses where it paces itself | shim on `dmix!srfDraw` | in `src/fixes.c`; `FrameMs` in `[nedrecomp]` of `ned.ini` |
-| 7 | No 8-bit desktop needed | shim `IDirectDraw::GetDisplayMode` for RDX, or convert in our own present | not started (use cnc-ddraw meanwhile) |
+| 7 | No 8-bit desktop, no DirectDraw, no cnc-ddraw | hooks in `dmix.dll`'s imports: hide `DDRAW.DLL`/`DCIMAN32.DLL`, `GetDeviceCaps(BITSPIXEL)` = 8, `SetDIBitsToDevice` gets the game's palette (`0x4C3740`); shim `objApplyEffect` accepts `FX_DDRAW_RENDER_CALLBACK` | in `src/fixes.c`; `Display=ddraw` in `[nedrecomp]` goes back to DirectDraw |
+| 8 | No registry import, no admin | hook `RegOpenKeyExA` in `dmix.dll`: `HKLM\SOFTWARE\Intel\RDX` -> `HKCU\Software\NightmareNedRecomp\Intel\RDX`, written at startup | in `src/fixes.c` |
 
 ### Threads under native32
 

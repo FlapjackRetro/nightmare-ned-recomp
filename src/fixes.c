@@ -208,9 +208,186 @@ void sub_00459170(void) {
     g_esp += 4;                        /* ret (cdecl: the caller pops the argument) */
 }
 
+/* --------------------------------------------------------------------
+ * Hooks inside dmix.dll (Intel RDX). dmix runs as the original native DLL,
+ * so these patch its own import table; they are ordinary native functions.
+ * -------------------------------------------------------------------- */
+static int g_gdi_display = 1;       /* [nedrecomp] Display=gdi (default) | ddraw */
+
+static int patch_import(HMODULE mod, const char* dll, const char* name, void* hook, void** orig) {
+    uint8_t* b = (uint8_t*)mod;
+    IMAGE_NT_HEADERS32* nt = (IMAGE_NT_HEADERS32*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    for (IMAGE_IMPORT_DESCRIPTOR* d = (IMAGE_IMPORT_DESCRIPTOR*)(b + dd.VirtualAddress);
+         dd.VirtualAddress && d->Name; d++) {
+        if (_stricmp((const char*)(b + d->Name), dll)) continue;
+        IMAGE_THUNK_DATA32* ilt = (IMAGE_THUNK_DATA32*)(b + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+        IMAGE_THUNK_DATA32* iat = (IMAGE_THUNK_DATA32*)(b + d->FirstThunk);
+        for (; ilt->u1.AddressOfData; ilt++, iat++) {
+            if (ilt->u1.Ordinal & IMAGE_ORDINAL_FLAG32) continue;
+            IMAGE_IMPORT_BY_NAME* ibn = (IMAGE_IMPORT_BY_NAME*)(b + ilt->u1.AddressOfData);
+            if (strcmp((const char*)ibn->Name, name)) continue;
+            DWORD old;
+            VirtualProtect(&iat->u1.Function, 4, PAGE_READWRITE, &old);
+            if (orig) *orig = (void*)(uintptr_t)iat->u1.Function;
+            iat->u1.Function = (DWORD)(uintptr_t)hook;
+            VirtualProtect(&iat->u1.Function, 4, old, &old);
+            return 1;
+        }
+    }
+    fixes_log("[fix] %s has no import %s!%s to hook\n", "dmix.dll", dll, name);
+    return 0;
+}
+
+/* Fix 8: the Intel RDX effect registrations live in HKCU, so no admin and no
+ * .reg file. dmix looks each effect's module up under
+ * HKLM\SOFTWARE\Intel\RDX\Effects\{GUID}\Intel; those opens are redirected to
+ * HKCU\Software\NightmareNedRecomp\Intel\RDX\..., which fixes_init fills in
+ * from the disc's SETUP.INS registrations. */
+#define RDX_HKCU_ROOT "Software\\NightmareNedRecomp\\"
+static const struct { const char* guid; const char* name; const char* module; } g_rdx_fx[] = {
+    { "{04D591C0-1DC2-11cf-95D6-00AA006D7CE1}", "FX_FULL_SCREEN",   "dino2d.dll" },
+    { "{04D591C2-1DC2-11cf-95D6-00AA006D7CE1}", "FX_MODEX_DISPLAY", "dmix.dll" },
+    { "{78B22760-0F77-11cf-95D6-00AA006D7CE1}", "FX_SMORPH",        "dino2d.dll" },
+    { "{78B22761-0F77-11cf-95D6-00AA006D7CE1}", "FX_HORIZ_SHEAR",   "dino2d.dll" },
+    { "{78B22762-0F77-11cf-95D6-00AA006D7CE1}", "FX_VERT_SHEAR",    "dino2d.dll" },
+    { "{78B22763-0F77-11cf-95D6-00AA006D7CE1}", "FX_HORIZ_FLIP",    "dino2d.dll" },
+    { "{78B22764-0F77-11cf-95D6-00AA006D7CE1}", "FX_VERT_FLIP",     "dino2d.dll" },
+    { "{F601BD60-FF41-11cf-9B66-00AA006D7CE1}", "FX_MAP_RGB16BIT",  "dmix.dll" },
+    { "{FE576D81-6C5B-11cf-95D6-00AA006D7CE1}", "FX_MAP_CLUT8",     "dino2d.dll" },
+};
+
+static void rdx_registry_init(void) {
+    char path[256];
+    for (int i = 0; i < (int)(sizeof g_rdx_fx / sizeof g_rdx_fx[0]); i++) {
+        HKEY k;
+        _snprintf(path, sizeof path, RDX_HKCU_ROOT "Intel\\RDX\\Effects\\%s", g_rdx_fx[i].guid);
+        if (RegCreateKeyExA(HKEY_CURRENT_USER, path, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+            RegSetValueExA(k, NULL, 0, REG_SZ, (const BYTE*)g_rdx_fx[i].name, (DWORD)strlen(g_rdx_fx[i].name) + 1);
+            RegCloseKey(k);
+        }
+        strcat(path, "\\Intel");
+        if (RegCreateKeyExA(HKEY_CURRENT_USER, path, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) == ERROR_SUCCESS) {
+            RegSetValueExA(k, NULL, 0, REG_SZ, (const BYTE*)g_rdx_fx[i].module, (DWORD)strlen(g_rdx_fx[i].module) + 1);
+            RegCloseKey(k);
+        }
+    }
+}
+
+static LONG (WINAPI *real_RegOpenKeyExA)(HKEY, LPCSTR, DWORD, REGSAM, PHKEY);
+static LONG WINAPI hook_RegOpenKeyExA(HKEY key, LPCSTR sub, DWORD opt, REGSAM sam, PHKEY out) {
+    if (key == HKEY_LOCAL_MACHINE && sub && !_strnicmp(sub, "SOFTWARE\\Intel\\RDX", 18)) {
+        char path[512];
+        _snprintf(path, sizeof path, RDX_HKCU_ROOT "%s", sub + 9);   /* drop "SOFTWARE\" */
+        path[sizeof path - 1] = 0;
+        return real_RegOpenKeyExA(HKEY_CURRENT_USER, path, opt, sam, out);
+    }
+    return real_RegOpenKeyExA(key, sub, opt, sam, out);
+}
+
+/* Fix 7: no 8-bit desktop needed.
+ *
+ * The game's back surface is 8-bit; RDX refuses to present it to a window of
+ * any other depth (-34, see docs/ANALYSIS.md). RDX has three presenters --
+ * DirectDraw, DCI, GDI -- and picks the first that loads. We hide DirectDraw
+ * and DCI from it, tell its GDI presenter the desktop is 8-bit, and give the
+ * 8-bit DIB it draws with (SetDIBitsToDevice, DIB_RGB_COLORS) the game's own
+ * palette. GDI then converts to the real desktop format.
+ *
+ * The palette: the game keeps its 256 PALETTEENTRYs at 0x4C3740 and only
+ * ever handed them to DirectDraw, from its FX_DDRAW_RENDER_CALLBACK
+ * (0x446A40: CreatePalette / SetPalette / SetEntries). Without DirectDraw
+ * that callback has nothing to do, so its effect is accepted without being
+ * applied (shim_objApplyEffect below), and the table is read here instead,
+ * every frame. */
+#define NED_PALETTE 0x004C3740u
+
+static HMODULE (WINAPI *real_LoadLibraryA)(LPCSTR);
+static HMODULE WINAPI hook_LoadLibraryA(LPCSTR name) {
+    const char* base = name ? strrchr(name, '\\') : NULL;
+    base = base ? base + 1 : name;
+    if (base && (!_stricmp(base, "ddraw.dll") || !_stricmp(base, "dciman32.dll"))) {
+        SetLastError(ERROR_MOD_NOT_FOUND);
+        return NULL;
+    }
+    return real_LoadLibraryA(name);
+}
+
+static int (WINAPI *real_GetDeviceCaps)(HDC, int);
+static int WINAPI hook_GetDeviceCaps(HDC dc, int index) {
+    return index == BITSPIXEL ? 8 : real_GetDeviceCaps(dc, index);
+}
+
+static int (WINAPI *real_SetDIBitsToDevice)(HDC, int, int, DWORD, DWORD, int, int, UINT, UINT,
+                                            const VOID*, const BITMAPINFO*, UINT);
+static int WINAPI hook_SetDIBitsToDevice(HDC dc, int xd, int yd, DWORD w, DWORD h, int xs, int ys,
+                                         UINT start, UINT lines, const VOID* bits,
+                                         const BITMAPINFO* bmi, UINT usage) {
+    if (!bmi || bmi->bmiHeader.biBitCount != 8)
+        return real_SetDIBitsToDevice(dc, xd, yd, w, h, xs, ys, start, lines, bits, bmi, usage);
+    struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } info;
+    info.h = bmi->bmiHeader;
+    info.h.biClrUsed = 256;
+    info.h.biClrImportant = 0;
+    const PALETTEENTRY* pal = (const PALETTEENTRY*)(uintptr_t)NED_PALETTE;
+    for (int i = 0; i < 256; i++) {
+        info.c[i].rgbRed = pal[i].peRed;
+        info.c[i].rgbGreen = pal[i].peGreen;
+        info.c[i].rgbBlue = pal[i].peBlue;
+        info.c[i].rgbReserved = 0;
+    }
+    return real_SetDIBitsToDevice(dc, xd, yd, w, h, xs, ys, start, lines, bits,
+                                  (const BITMAPINFO*)&info, DIB_RGB_COLORS);
+}
+
+/* objApplyEffect(obj, GUID effect [16 bytes by value], param, flags) */
+typedef uint32_t (__stdcall *fx7_t)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+static fx7_t g_objApplyEffect;
+static GUID g_fx_ddraw_cb;
+static int g_fx_ddraw_cb_known;
+
+static void shim_objApplyEffect(void) {
+    if (!g_objApplyEffect) {
+        HMODULE h = LoadLibraryA("dmix.dll");
+        g_objApplyEffect = h ? (fx7_t)GetProcAddress(h, "_objApplyEffect@28") : NULL;
+    }
+    if (!g_fx_ddraw_cb_known) {
+        HMODULE d2 = LoadLibraryA("Dino2d.dll");
+        const GUID* g = d2 ? (const GUID*)GetProcAddress(d2, "FX_DDRAW_RENDER_CALLBACK") : NULL;
+        if (g) g_fx_ddraw_cb = *g;
+        g_fx_ddraw_cb_known = 1;
+    }
+    uint32_t a[7];
+    for (int i = 0; i < 7; i++) a[i] = ARG(i);
+    if (g_gdi_display && !memcmp(&a[1], &g_fx_ddraw_cb, sizeof(GUID))) {
+        g_eax = 0;   /* nothing to render into: the palette is read directly */
+    } else {
+        g_eax = g_objApplyEffect ? g_objApplyEffect(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+                                 : 0xFFFFFFFFu;
+    }
+    POP_STDCALL(7);
+}
+
+void fixes_patch_rdx(void) {
+    HMODULE dmix = GetModuleHandleA("dmix.dll");
+    if (!dmix) {
+        fixes_log("[fix] dmix.dll is not loaded; RDX hooks not installed\n");
+        return;
+    }
+    patch_import(dmix, "ADVAPI32.dll", "RegOpenKeyExA", (void*)hook_RegOpenKeyExA, (void**)&real_RegOpenKeyExA);
+    if (g_gdi_display) {
+        patch_import(dmix, "KERNEL32.dll", "LoadLibraryA", (void*)hook_LoadLibraryA, (void**)&real_LoadLibraryA);
+        patch_import(dmix, "GDI32.dll", "GetDeviceCaps", (void*)hook_GetDeviceCaps, (void**)&real_GetDeviceCaps);
+        patch_import(dmix, "GDI32.dll", "SetDIBitsToDevice", (void*)hook_SetDIBitsToDevice, (void**)&real_SetDIBitsToDevice);
+    }
+    fixes_log("[fix] RDX: effects registry in HKCU; display through %s\n",
+              g_gdi_display ? "GDI (no DirectDraw, no 8-bit desktop needed)" : "DirectDraw");
+}
+
 /* -------------------------------------------------------------------- */
 
 native32_shim_t g_shims[] = {
+    { "_objApplyEffect@28",         shim_objApplyEffect },
     { "GetPrivateProfileStringA",   shim_GetPrivateProfileStringA },
     { "GetPrivateProfileIntA",      shim_GetPrivateProfileIntA },
     { "WritePrivateProfileStringA", shim_WritePrivateProfileStringA },
@@ -235,6 +412,10 @@ void fixes_init(const char* gamedir) {
     _snprintf(path, MAX_PATH, "%sned.ini", g_gamedir);
     path[MAX_PATH - 1] = 0;
     g_frame_ms = (double)GetPrivateProfileIntA("nedrecomp", "FrameMs", 83, path);
+    char display[16];
+    GetPrivateProfileStringA("nedrecomp", "Display", "gdi", display, sizeof display, path);
+    g_gdi_display = _stricmp(display, "ddraw") != 0;
+    rdx_registry_init();
     timeBeginPeriod(1);    /* Sleep(1) means 1 ms, not the default 15.6 */
     fixes_log("[fix] frame pacing: %s\n", g_frame_ms > 0 ? "on" : "off");
     if (g_frame_ms > 0) fixes_log("[fix] at most one frame per %.0f ms\n", g_frame_ms);
