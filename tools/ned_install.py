@@ -86,6 +86,11 @@ def write_ned_ini(game):
         # 0 = the game's own windowed mode. Needs an 8-bit display, which
         # cnc-ddraw's fake_mode=640x480x8 provides on a modern desktop.
         "video_full=0",
+        # Read only by the recompiled build (nedrecomp.exe): the shortest time
+        # between two frames, in ms. 83 is the game's own rate where it paces
+        # itself (12 fps); 0 turns pacing off.
+        "[nedrecomp]",
+        "FrameMs=83",
     ]
     with open(os.path.join(game, "ned.ini"), "w", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")

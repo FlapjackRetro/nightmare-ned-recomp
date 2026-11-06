@@ -46,6 +46,21 @@ def read_overrides():
     return vas
 
 
+TYPES_INC = '#include "recomp_types.h"\n'
+FUNCS_INC = '#include "recomp_funcs.h"\n'
+
+
+def add_funcs_include(lines):
+    """The translator's chunks call functions defined later in the same file,
+    or in another chunk, but include only recomp_types.h. Without prototypes
+    C assumes `int sub_X()` at the first call and the later `void` definition
+    is MSVC error C2371. Returns True if the include was added."""
+    if FUNCS_INC in lines or TYPES_INC not in lines:
+        return False
+    lines.insert(lines.index(TYPES_INC) + 1, FUNCS_INC)
+    return True
+
+
 def postprocess(overrides):
     found = set()
     edges = 0
@@ -59,7 +74,10 @@ def postprocess(overrides):
                 m = re.match(r"^void sub_([0-9A-F]{8})_lifted\(void\) \{$", line)
                 if m:
                     found.add(int(m.group(1), 16))
+            if add_funcs_include(src):         # processed by an older run_lift.py
+                open(path, "w").writelines(src)
             continue
+        add_funcs_include(src)
         out = [MARK]
         for line in src:
             m = DEFN.match(line)

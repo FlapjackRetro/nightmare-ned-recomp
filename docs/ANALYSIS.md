@@ -104,9 +104,20 @@ single-core 1997 machine and does on a modern one. Unconfirmed.
 
 ## Timing
 
-The game uses `QueryPerformanceCounter` and `timeGetTime`, has 28 `Sleep`
-call sites, and spins in `0x459170` while the worker loads. Users see it run
-too fast in some areas and too slow in others. Not analysed yet.
+`0x445ED0` is the game clock: milliseconds from `QueryPerformanceCounter`.
+Where the game paces itself -- scripted sequences at `0x433F07`, `0x4340C6`,
+`0x434250` -- it draws (`dmix!srfDraw`) and then sleeps until 83 ms (`0x53`)
+have passed since the frame began: 12 frames a second.
+
+The gameplay loop (`0x419FF0`: `objAdjPosition` / `objSetPosition` /
+`objSetCurrentImage` per sprite, one `srfDraw` per frame) has no wait at
+all, and its animation and camera move a fixed step per frame. On a 1997 PC
+the hardware set the pace; on a modern one, camera turns and falling objects
+run many times too fast. Between frames the main loop (`0x445F70`) spins on
+`QueryPerformanceCounter` and `PeekMessageA`.
+
+`0x4887E0` / `0x488770` read DirectInput devices (`0x5222C4`: vtable `+0x24`
+`GetDeviceState`, `+0x1C` `Acquire`), retrying until the read succeeds.
 
 ## Missing files
 

@@ -56,9 +56,16 @@ target_include_directories(nedrecomp PRIVATE
 )
 
 # A 32-bit host maps the game at its own VAs: guest addresses are host addresses.
+# How many loop back-edges a lifted thread runs before it offers the machine
+# to the game's other threads (loader, sound). pcrecomp's default, 0x10000,
+# starved the level loader: a black screen for tens of seconds after the
+# intro, and skipping audio. 0x1000 removed both.
+set(NED_YIELD_EVERY "0x1000u" CACHE STRING "RECOMP_YIELD_EVERY for the lifted code")
+
 # (Every source defines WIN32_LEAN_AND_MEAN / _CRT_SECURE_NO_WARNINGS itself.)
 target_compile_definitions(nedrecomp PRIVATE
     RECOMP_FLAT_MEMORY
+    RECOMP_YIELD_EVERY=${NED_YIELD_EVERY}
 )
 
 # Noisy-but-benign warnings in generated code (from pcrecomp's template).

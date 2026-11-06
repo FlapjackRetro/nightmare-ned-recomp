@@ -21,6 +21,58 @@
  * nothing is looked up by hand. */
 recomp_func_t recomp_lookup_manual(uint32_t va) { (void)va; return NULL; }
 
+/* Watchdog: every 2 s, log which lifted function the machine is in and how
+ * many indirect calls (every import call is one) happened since the last
+ * tick. If the same function is still running with no calls, the game is
+ * stuck in it; dump the most recent indirect calls by name once. Reading
+ * these globals without the machine lock is racy but only for display.
+ * Set NED_WATCHDOG=0 to turn it off. */
+static DWORD WINAPI watchdog(LPVOID unused) {
+    (void)unused;
+    uint32_t last_calls = g_icall_count, last_func = 0;
+    int stuck = 0;
+    for (;;) {
+        Sleep(2000);
+        uint32_t calls = g_icall_count, func = g_cur_func, delta = calls - last_calls;
+        const char* nm = native32_name(func);
+        fixes_log("[watchdog] in 0x%08X%s%s, %u calls in 2 s\n", func,
+                  nm ? " " : "", nm ? nm : "", delta);
+        /* What the recent indirect calls (imports, mostly) went to: the
+         * busiest few of the last ICALL_TRACE_SIZE, by name. */
+        if (delta > 100000) {
+            uint32_t tgt[ICALL_TRACE_SIZE];
+            int cnt[ICALL_TRACE_SIZE], n = 0;
+            for (int i = 0; i < ICALL_TRACE_SIZE; i++) {
+                uint32_t v = g_icall_trace[i];
+                int k = 0;
+                while (k < n && tgt[k] != v) k++;
+                if (k == n) { tgt[n] = v; cnt[n++] = 0; }
+                cnt[k]++;
+            }
+            for (int r = 0; r < 4 && r < n; r++) {
+                int best = r;
+                for (int k = r + 1; k < n; k++) if (cnt[k] > cnt[best]) best = k;
+                uint32_t tv = tgt[best]; int tc = cnt[best];
+                tgt[best] = tgt[r]; cnt[best] = cnt[r]; tgt[r] = tv; cnt[r] = tc;
+                const char* tn = native32_name(tv);
+                fixes_log("    %3d/%d  0x%08X %s\n", tc, ICALL_TRACE_SIZE, tv, tn ? tn : "");
+            }
+        }
+        stuck = (func == last_func && delta < 4) ? stuck + 1 : 0;
+        if (stuck == 2) {
+            fixes_log("[watchdog] no progress for 4 s; last indirect calls:\n");
+            for (int i = 1; i <= 24 && i <= (int)g_icall_trace_idx; i++) {
+                uint32_t k = (g_icall_trace_idx - i) & (ICALL_TRACE_SIZE - 1);
+                const char* n = native32_name(g_icall_trace[k]);
+                fixes_log("    0x%08X  from 0x%08X  %s\n", g_icall_trace[k], g_icall_from[k],
+                          n ? n : "");
+            }
+        }
+        last_calls = calls;
+        last_func = func;
+    }
+}
+
 static DWORD WINAPI guest_main(LPVOID unused) {
     (void)unused;
     native32_call_guest(NED_ENTRY, 0, NULL);   /* the CRT ends in ExitProcess */
@@ -66,6 +118,9 @@ int main(void) {
         fixes_log("nedrecomp: CreateThread failed (%lu)\n", GetLastError());
         return 3;
     }
+    const char* wd = getenv("NED_WATCHDOG");
+    if (!wd || strcmp(wd, "0"))
+        CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
     WaitForSingleObject(t, INFINITE);
     DWORD code = 0;
     GetExitCodeThread(t, &code);

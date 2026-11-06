@@ -12,6 +12,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
+#include <mmsystem.h>   /* timeBeginPeriod (winmm) */
 #include <stdio.h>
 #include <string.h>
 #include "native32.h"
@@ -118,6 +119,61 @@ static void shim_objSetDrawOrder(void)    { guarded2(&g_guard[2]); }
 static void shim_hbmpSetTransparency(void) { guarded2(&g_guard[3]); }
 
 /* --------------------------------------------------------------------
+ * Fix 6: frame pacing.
+ *
+ * Every frame ends in one dmix!srfDraw (the composite to the window). The
+ * game's scripted sequences pace themselves: draw, then Sleep until 83 ms
+ * (0x53) have passed since the frame began (0x433F07, 0x4340C6, 0x434250) --
+ * 12 frames a second. The gameplay loop (0x419FF0) has no such wait: its
+ * animation and camera move a fixed step per frame, so on modern hardware
+ * they ran many times too fast. Hold each srfDraw to at least FrameMs after
+ * the previous one. The game's own waits measure from before the draw, so
+ * where it already paces itself this adds nothing.
+ *
+ * FrameMs comes from [nedrecomp] in ned.ini (default 83; 0 turns it off).
+ * The wait gives the machine up, so the loader and sound threads run.
+ * -------------------------------------------------------------------- */
+typedef uint32_t (__stdcall *fn1_t)(uint32_t);
+static fn1_t g_srfDraw;
+static double g_frame_ms = 83.0, g_qpc_ms;
+static LONGLONG g_next_frame;
+
+static LONGLONG qpc_now(void) {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+
+static void shim_srfDraw(void) {
+    uint32_t srf = ARG(0);
+    if (!g_srfDraw) {
+        HMODULE h = LoadLibraryA("dmix.dll");
+        g_srfDraw = h ? (fn1_t)GetProcAddress(h, "_srfDraw@4") : NULL;
+    }
+    g_eax = g_srfDraw ? g_srfDraw(srf) : 0xFFFFFFFFu;
+    POP_STDCALL(1);
+    if (g_frame_ms <= 0) return;
+
+    LONGLONG now = qpc_now(), period = (LONGLONG)(g_frame_ms * g_qpc_ms);
+    if (g_next_frame && now < g_next_frame) {
+        mach_leave();
+        for (;;) {
+            LONGLONG left = g_next_frame - qpc_now();
+            if (left <= 0) break;
+            double ms = left / g_qpc_ms;
+            if (ms > 2.0) Sleep((DWORD)(ms - 1.0));   /* 1 ms timer: see fixes_init */
+            else YieldProcessor();
+        }
+        mach_enter();
+        now = qpc_now();
+    }
+    /* Next deadline one period on; if we fell behind, start again from now
+     * rather than racing to catch up. */
+    g_next_frame = (g_next_frame && now - g_next_frame < period) ? g_next_frame + period
+                                                                 : now + period;
+}
+
+/* --------------------------------------------------------------------
  * Fix 5: the background-load wait (0x459170).
  *
  *     wait(request):  loop { if (flags & 0x0C) return 5;   -- failed
@@ -162,6 +218,7 @@ native32_shim_t g_shims[] = {
     { "_objSetVisibility@8",        shim_objSetVisibility },
     { "_objSetDrawOrder@8",         shim_objSetDrawOrder },
     { "_hbmpSetTransparencyColor@8", shim_hbmpSetTransparency },
+    { "_srfDraw@4",                 shim_srfDraw },
 };
 const int g_nshims = (int)(sizeof g_shims / sizeof g_shims[0]);
 
@@ -171,4 +228,14 @@ void fixes_init(const char* gamedir) {
     _snprintf(path, MAX_PATH, "%snedrecomp.log", g_gamedir);
     path[MAX_PATH - 1] = 0;
     g_log = fopen(path, "w");
+
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    g_qpc_ms = f.QuadPart / 1000.0;
+    _snprintf(path, MAX_PATH, "%sned.ini", g_gamedir);
+    path[MAX_PATH - 1] = 0;
+    g_frame_ms = (double)GetPrivateProfileIntA("nedrecomp", "FrameMs", 83, path);
+    timeBeginPeriod(1);    /* Sleep(1) means 1 ms, not the default 15.6 */
+    fixes_log("[fix] frame pacing: %s\n", g_frame_ms > 0 ? "on" : "off");
+    if (g_frame_ms > 0) fixes_log("[fix] at most one frame per %.0f ms\n", g_frame_ms);
 }

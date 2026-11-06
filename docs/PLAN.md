@@ -26,7 +26,7 @@ Fixes, as hand-written overrides of lifted functions or import shims:
 | 3 | Retry a failed load, then fail visibly instead of crashing | `0x459170` callers; `0x41D680` | failures logged; no retry yet |
 | 4 | Null-guard `objSetDestination` and friends | import shims on `dmix.dll` / `Dino2d.dll` | in `src/fixes.c` |
 | 5 | Wait for a load without spinning | override of `0x459170` | in `src/fixes.c` |
-| 6 | Frame pacing | main loop in `WinMain` (`0x44620F`...`0x446340`) | not started |
+| 6 | Frame pacing: at most one frame per 83 ms, the rate the game uses where it paces itself | shim on `dmix!srfDraw` | in `src/fixes.c`; `FrameMs` in `[nedrecomp]` of `ned.ini` |
 | 7 | No 8-bit desktop needed | shim `IDirectDraw::GetDisplayMode` for RDX, or convert in our own present | not started (use cnc-ddraw meanwhile) |
 
 ### Threads under native32
@@ -37,6 +37,9 @@ native calls. Two consequences:
 - The lifted threads never run in parallel. The mmio race (#2) can still
   happen at native call boundaries, but should be much rarer than on the
   retail exe. The first build logs every failed load to find out.
+- The default hand-over interval (`RECOMP_YIELD_EVERY` = 0x10000 back-edges)
+  starved the loader and sound threads: a long black screen after the intro
+  and skipping audio. 0x1000 (`NED_YIELD_EVERY` in CMake) removed both.
 - A lifted spin-wait makes no native call, so it never lets the thread it
   waits for run. `0x459170` is exactly that: the first level load would
   deadlock. Hence #5, and the `RECOMP_BACKEDGE()` yields that
