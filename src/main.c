@@ -106,7 +106,17 @@ int main(void) {
         fixes_log("nedrecomp: cannot map %s at 0x%08X\n", exe, NED_BASE);
         return 2;
     }
-    int unresolved = native32_bind(NED_BASE, g_shims, g_nshims);
+    /* One shim array for the whole bind: the fixes, then the trace hooks,
+     * then (interpolating only) a pass-through for every other RDX import.
+     * The first entry with a name wins. */
+    int nrdx = fixes_serial_wanted() ? g_nrdx_shims : 0;
+    int nall = g_nshims + g_ntrace_shims + nrdx;
+    native32_shim_t* shims = (native32_shim_t*)calloc(nall, sizeof *shims);
+    memcpy(shims, g_shims, g_nshims * sizeof *shims);
+    memcpy(shims + g_nshims, g_trace_shims, g_ntrace_shims * sizeof *shims);
+    memcpy(shims + g_nshims + g_ntrace_shims, g_rdx_shims, nrdx * sizeof *shims);
+    int unresolved = native32_bind(NED_BASE, shims, nall);
+    rdx_serial_report(nrdx);
     if (unresolved)
         fixes_log("nedrecomp: %d import(s) unresolved (see [bind] lines above)\n", unresolved);
     fixes_patch_rdx();

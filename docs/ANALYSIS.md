@@ -134,6 +134,28 @@ the hardware set the pace; on a modern one, camera turns and falling objects
 run many times too fast. Between frames the main loop (`0x445F70`) spins on
 `QueryPerformanceCounter` and `PeekMessageA`.
 
+### Frame trace: the hospital-hallway autoscroller
+
+F9 in `nedrecomp.exe` writes `nedtrace.log` (`src/trace.c`). 404 frames at
+`FrameMs=40` showed every motion in the scene stepping once per frame, and
+nothing reading the game clock:
+
+| What | Per frame |
+|---|---|
+| floor/wall layer, `objAdjView` | 8 px |
+| second layer, `objAdjView` | 12 px |
+| 12 props riding the first layer, `objAdjPosition` | -8 px; +1936 px when one wraps |
+| Ned, `objSetPosition` + `objSetCurrentImage` | 6-cel walk, each cel held 3 frames; 1-2 px per-cel offsets |
+| other characters | a cel every 3 frames |
+
+So the frame rate scales the whole scene's speed but not how its parts line
+up with each other; it changes how they line up with what runs in real time
+(music, voice, Smacker video). 25 fps matched by eye, hence the default.
+
+The main loop passes the time to each scene's update (`0x45A310`, through
+`[0x51F760]`; `0x45E060` in its other mode), so other scenes may be
+clock-driven.
+
 `0x4887E0` / `0x488770` read DirectInput devices (`0x5222C4`: vtable `+0x24`
 `GetDeviceState`, `+0x1C` `Acquire`), retrying until the read succeeds.
 

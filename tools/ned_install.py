@@ -3,7 +3,7 @@
 Build a playable Nightmare Ned game folder from the original disc, without
 running its 16-bit InstallShield 3 setup (which cannot start on 64-bit Windows).
 
-    python ned_install.py DISC_DIR GAME_DIR
+    python ned_install.py DISC_DIR GAME_DIR [--exe PATH\\TO\\nedrecomp.exe]
 
 DISC_DIR is the CD (e.g. D:\\) or a copy of it. GAME_DIR is created. The script:
 
@@ -12,6 +12,9 @@ DISC_DIR is the CD (e.g. D:\\) or a copy of it. GAME_DIR is created. The script:
   * copies the disc's loose data\\data\\*.NAF, data\\video\\*.SMK, data\\sound\\*
   * lays them out as GAME_DIR\\{Data,Sound,Video,Save}
   * writes ned.ini and rdx_effects.reg into GAME_DIR
+  * copies nedrecomp.exe in (from --exe, or this project's build\\Release)
+
+Then run GAME_DIR\\nedrecomp.exe. That is all the recompiled build needs.
 
 It does NOT touch the registry or C:\\Windows. The recompiled build
 (nedrecomp.exe) needs neither: it reads ned.ini from its own folder and keeps
@@ -87,14 +90,22 @@ def write_ned_ini(game):
         # cnc-ddraw's fake_mode=640x480x8 provides on a modern desktop.
         "video_full=0",
         # Read only by the recompiled build (nedrecomp.exe): the shortest time
-        # between two frames, in ms. 83 is the game's own rate where it paces
-        # itself (12 fps); 0 turns pacing off.
+        # between two frames, in ms. 40 = 25 fps, where frame-driven animation
+        # matches the clock-driven motion; 0 turns pacing off.
         "[nedrecomp]",
-        "FrameMs=83",
+        "FrameMs=40",
         # gdi: present through RDX's GDI path with the game's palette -- no
         # DirectDraw, no 8-bit desktop, no cnc-ddraw. ddraw: the original
         # DirectDraw path (then cnc-ddraw with fake_mode=640x480x8 is needed).
         "Display=gdi",
+        # Window size as a multiple of 640x480, and whether it can be resized
+        # or maximized (the picture keeps 4:3 with black bars). GDI only.
+        "Scale=2",
+        "Resizable=1",
+        # 1: draw in-between frames so scrolling and movement are smooth at
+        # the display's rate (the game logic stays at FrameMs). Off by
+        # default: the default is the game's own behaviour.
+        "Interpolate=0",
     ]
     with open(os.path.join(game, "ned.ini"), "w", newline="\r\n") as f:
         f.write("\n".join(lines) + "\n")
@@ -113,11 +124,28 @@ def write_reg(game):
         f.write("\n".join(out))
 
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 def main(argv):
+    exe = None
+    if "--exe" in argv:
+        i = argv.index("--exe")
+        if i + 1 >= len(argv):
+            print(__doc__.strip())
+            return 2
+        exe = argv[i + 1]
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) != 3:
         print(__doc__.strip())
         return 2
     disc, game = argv[1], argv[2]
+    if exe is None:
+        built = os.path.join(ROOT, "build", "Release", "nedrecomp.exe")
+        exe = built if os.path.exists(built) else None
+    elif not os.path.exists(exe):
+        print("error: %s not found" % exe)
+        return 1
     data32 = find(disc, "data", "data32.z")
     rdxdata = find(disc, "rdx", "rdxdata.z")
     if not data32 or not rdxdata:
@@ -153,13 +181,19 @@ def main(argv):
 
     write_ned_ini(game)
     write_reg(game)
+    if exe:
+        shutil.copyfile(exe, os.path.join(game, "nedrecomp.exe"))
     print()
     print("game folder:", os.path.abspath(game))
     if failures:
         print("%d file(s) failed to extract" % failures)
         return 1
-    print("retail exe: copy ned.ini to %WINDIR% and import rdx_effects.reg (admin),")
-    print("then add cnc-ddraw with the [NITENED] settings from docs/RETAIL.md.")
+    if exe:
+        print("run:", os.path.join(os.path.abspath(game), "nedrecomp.exe"))
+    else:
+        print("nedrecomp.exe not found: build it (docs/PLAN.md, Building), then")
+        print("copy build\\Release\\nedrecomp.exe into the game folder, or re-run with --exe.")
+    print("(The retail NITENED.EXE instead needs docs/RETAIL.md.)")
     return 0
 
 

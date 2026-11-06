@@ -70,11 +70,20 @@ def postprocess(overrides):
         path = os.path.join(GEN, name)
         src = open(path).read().splitlines(keepends=True)
         if src and src[0] == MARK:
-            for line in src:
+            # Already has its yields. Still apply any override added since,
+            # and the include an older run_lift.py did not write.
+            changed = add_funcs_include(src)
+            for i, line in enumerate(src):
                 m = re.match(r"^void sub_([0-9A-F]{8})_lifted\(void\) \{$", line)
                 if m:
                     found.add(int(m.group(1), 16))
-            if add_funcs_include(src):         # processed by an older run_lift.py
+                    continue
+                m = DEFN.match(line)
+                if m and int(m.group(1), 16) in overrides:
+                    found.add(int(m.group(1), 16))
+                    src[i] = "void sub_%s_lifted(void) {\n" % m.group(1)
+                    changed = True
+            if changed:
                 open(path, "w").writelines(src)
             continue
         add_funcs_include(src)

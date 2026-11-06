@@ -42,6 +42,9 @@ endif()
 add_executable(nedrecomp
     src/main.c
     src/fixes.c
+    src/trace.c
+    src/interp.c
+    src/rdx_serial.c
     ${RT}/native32/native32.c
     ${RT}/recomp32/image_loader.c
     ${RT}/recomp32/recomp_trace.c
