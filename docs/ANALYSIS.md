@@ -35,8 +35,12 @@ DCL implode streams. `tools/is3extract.py` reads them.
 
 ### `ned.ini`
 
-`0x430AF0` builds `<GetWindowsDirectory>\ned.ini`. The retail exe never looks
-in its own folder. Keys:
+`0x430AF0` (and `0x45DB53`, for `SaveLoadDir`) pass the bare file name
+`"ned.ini"` (`0x4B09A4`) to `GetPrivateProfileStringA` / `GetPrivateProfileIntA`
+/ `WritePrivateProfileStringA`. Windows resolves a bare INI name to the
+Windows folder, so the retail exe reads `C:\Windows\ned.ini` and never looks
+in its own folder. `GetWindowsDirectoryA` (one call, `0x45DB53`) only
+supplies the default `SaveLoadDir`. Keys:
 
 - `[Ned Directories]`: `FullAppPath`, `VideoDir`, `SoundDir`, `DataDir`,
   `CDVideoDir`, `CdSoundDir`, `CdDataDir`, `SaveLoadDir`

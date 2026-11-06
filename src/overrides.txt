@@ -1,0 +1,5 @@
+# Lifted functions replaced by hand-written C in src/fixes.c.
+# tools/run_lift.py renames each one's lifted body to sub_XXXXXXXX_lifted.
+# One VA per line (hex). See docs/ANALYSIS.md for what each one does.
+
+00459170    # wait for a background load: spins forever under native32's machine lock

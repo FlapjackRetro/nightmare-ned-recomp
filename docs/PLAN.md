@@ -19,19 +19,40 @@ system DLLs real; `native32` forwards imports to them.
 
 Fixes, as hand-written overrides of lifted functions or import shims:
 
-| # | Fix | Where |
-|---|---|---|
-| 1 | Read `ned.ini` from the exe's folder, not `%WINDIR%` | `0x430AF0` (or shim `GetWindowsDirectoryA` for that call) |
-| 2 | Lock the shared mmio handle in the loader worker | `0x4588A0` and its loaders |
-| 3 | Retry a failed load, then fail visibly instead of crashing | `0x459170` callers; `0x41D680` |
-| 4 | Null-guard `objSetDestination` and friends | import shims on `dmix.dll` |
-| 5 | Sleep in the load wait instead of spinning | `0x459170` |
-| 6 | Frame pacing | main loop in `WinMain` (`0x44620F`...`0x446340`) |
-| 7 | No 8-bit desktop needed | shim `IDirectDraw::GetDisplayMode` for RDX, or convert in our own present |
+| # | Fix | Where | Status |
+|---|---|---|---|
+| 1 | Read `ned.ini` from the game folder, not `%WINDIR%` | shims on the three `*PrivateProfile*` imports | in `src/fixes.c` |
+| 2 | Lock the shared mmio handle in the loader worker | `0x4588A0` and its loaders | waiting on the load-failure log |
+| 3 | Retry a failed load, then fail visibly instead of crashing | `0x459170` callers; `0x41D680` | failures logged; no retry yet |
+| 4 | Null-guard `objSetDestination` and friends | import shims on `dmix.dll` / `Dino2d.dll` | in `src/fixes.c` |
+| 5 | Wait for a load without spinning | override of `0x459170` | in `src/fixes.c` |
+| 6 | Frame pacing | main loop in `WinMain` (`0x44620F`...`0x446340`) | not started |
+| 7 | No 8-bit desktop needed | shim `IDirectDraw::GetDisplayMode` for RDX, or convert in our own present | not started (use cnc-ddraw meanwhile) |
 
-native32 runs lifted code under one machine lock and releases it around every
-native call, so lifted threads do not run in parallel. The mmio calls are
-native, though, so #2 is still needed.
+### Threads under native32
+
+native32 runs lifted code under one machine lock and hands it over only at
+native calls. Two consequences:
+
+- The lifted threads never run in parallel. The mmio race (#2) can still
+  happen at native call boundaries, but should be much rarer than on the
+  retail exe. The first build logs every failed load to find out.
+- A lifted spin-wait makes no native call, so it never lets the thread it
+  waits for run. `0x459170` is exactly that: the first level load would
+  deadlock. Hence #5, and the `RECOMP_BACKEDGE()` yields that
+  `tools/run_lift.py` adds before every backward branch (pcrecomp's
+  `generate.py` does the same; its translator path does not).
+
+### Building
+
+```
+python tools\run_lift.py ..\pcrecomp ..\nightned\game\NITENED.EXE
+cmake -B build -G "Visual Studio 17 2022" -A Win32 -DPCRECOMP_DIR=../pcrecomp
+cmake --build build --config Release
+```
+
+Copy `build\Release\nedrecomp.exe` into the game folder and run it there.
+It writes `nedrecomp.log` beside itself.
 
 ## Phase 2: lift the Intel RDX DLLs
 

@@ -15,7 +15,9 @@ this repository.
 - **Retail exe:** runs and plays on Windows 11 with cnc-ddraw and a few
   settings ([docs/RETAIL.md](docs/RETAIL.md)), but crashes now and then on
   level load and its speed is uneven.
-- **Recomp:** Phase 1 not started ([docs/PLAN.md](docs/PLAN.md)).
+- **Recomp:** Phase 1 in progress ([docs/PLAN.md](docs/PLAN.md)). The exe
+  lifts (2,197 functions); the native32 host and the first fixes are written
+  but not yet built.
 
 ## Layout
 
@@ -23,6 +25,10 @@ this repository.
 |---|---|
 | `tools/is3extract.py` | InstallShield 3 `.Z` extractor (PKWARE DCL implode) |
 | `tools/ned_install.py` | disc -> game folder, `ned.ini`, `rdx_effects.reg` |
+| `tools/run_lift.py` | lift `NITENED.EXE` with pcrecomp into `src/recomp/gen` (git-ignored), then add back-edge yields and apply overrides |
+| `src/main.c` | the native32 host (`nedrecomp.exe`) |
+| `src/fixes.c`, `src/overrides.txt` | import shims and function overrides |
+| `CMakeLists.txt` | MSVC x86 build |
 | `docs/ANALYSIS.md` | how the retail exe starts, renders and loads, and why it fails on Windows 11 |
 | `docs/RETAIL.md` | interim recipe for the retail exe |
 | `docs/PLAN.md` | the recompilation plan and the fix list |
