@@ -10,14 +10,15 @@ this repository.
 ## Status
 
 - **Playable on Windows 11** as `nedrecomp.exe`: `NITENED.EXE` statically
-  recompiled with pcrecomp, hosted by native32. Stable speed, no crashes so
-  far, no cnc-ddraw, no 8-bit display mode, no registry import, no admin.
+  recompiled with pcrecomp, hosted by native32. Stable speed, level loads
+  fixed, no cnc-ddraw, no 8-bit display mode, no registry import, no admin.
   A 2x window by default, resizable.
 - **Install:** `tools/ned_install.py` builds the game folder straight from
   the disc. The disc's 16-bit InstallShield 3 setup cannot run on 64-bit
   Windows.
 - **Smooth motion** (opt-in, `Interpolate=1`): in-between frames at the
-  display's refresh rate. See [docs/PLAN.md](docs/PLAN.md).
+  display's refresh rate; tested through the hospital hallway and into the
+  next level. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Layout
 
@@ -28,6 +29,9 @@ this repository.
 | `tools/run_lift.py` | lift `NITENED.EXE` with pcrecomp into `src/recomp/gen` (git-ignored), then add back-edge yields and apply overrides |
 | `src/main.c` | the native32 host (`nedrecomp.exe`) |
 | `src/fixes.c`, `src/overrides.txt` | import shims and function overrides |
+| `src/interp.c` | opt-in motion interpolation |
+| `src/rdx_serial.c`, `src/rdx_imports.inc` | RDX calls one at a time while interpolating |
+| `src/trace.c` | F9 frame trace (`nedtrace.log`) |
 | `CMakeLists.txt` | MSVC x86 build |
 | `docs/ANALYSIS.md` | how the retail exe starts, renders and loads, and why it fails on Windows 11 |
 | `docs/RETAIL.md` | interim recipe for the retail exe |
@@ -66,6 +70,19 @@ Settings are in the `[nedrecomp]` section of the game folder's `ned.ini`:
 | `FrameMs` | 40 | shortest time between frames (25 fps); 0 = off |
 | `Interpolate` | 0 | 1 = smooth scrolling and movement at the display's refresh rate; the game logic, animation cels and timing are unchanged (shown one game frame late) |
 | `Display` | gdi | `ddraw` = the original DirectDraw path (then needs cnc-ddraw) |
+| `PadBuffers` | 1 | 4 KB of spare room after every buffer of 64 KB or more, so a blit that runs past the end of an image reads zeroes; 0 = off |
+| `SkipBadBlits` | 1 | a blit that cannot read its image is skipped instead of crashing (logged); 0 = off |
+
+### Logs and traces
+
+`nedrecomp.log` in the game folder lists the fixes in use and, if something
+goes wrong, `[crash]` (where, with registers and the last game function),
+`[exit]` (who quit the game) and `[msg]` (any error box) lines. Press **F9**
+in game to start and stop a frame trace in `nedtrace.log`: every position,
+view, cel and visibility change, RDX call and interpolation decision, frame
+by frame. The trace file is appended to; delete it for a fresh one. For
+hangs, set the environment variable `NED_WATCHDOG=1`: the log then gets a
+line every 2 s with the game function running.
 
 [docs/RETAIL.md](docs/RETAIL.md) has the older recipe for running the
 unmodified retail exe instead.

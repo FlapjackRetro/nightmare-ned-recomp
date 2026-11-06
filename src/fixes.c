@@ -251,8 +251,8 @@ void sub_00459170(void) {
  * so these patch its own import table; they are ordinary native functions.
  * -------------------------------------------------------------------- */
 static int g_gdi_display = 1;       /* [nedrecomp] Display=gdi (default) | ddraw */
-static int g_want_interp;
-static int g_want_serial;           /* [nedrecomp] InterpSerialize=0 to test without (default 1) */           /* [nedrecomp] Interpolate=1 (default 0) */
+static int g_want_interp;           /* [nedrecomp] Interpolate=1 (default 0) */
+static int g_want_serial;           /* RDX calls one at a time: whenever interpolating */
 
 static int patch_import_q(HMODULE mod, const char* dll, const char* name, void* hook, void** orig, int quiet) {
     uint8_t* b = (uint8_t*)mod;
@@ -827,8 +827,7 @@ void fixes_init(const char* gamedir) {
     g_pad = GetPrivateProfileIntA("nedrecomp", "PadBuffers", 1, path) != 0;
     pad_init();
     g_skip_blits = GetPrivateProfileIntA("nedrecomp", "SkipBadBlits", 1, path) != 0;
-    g_want_serial = g_want_interp &&
-                    GetPrivateProfileIntA("nedrecomp", "InterpSerialize", 1, path) != 0;
+    g_want_serial = g_want_interp;
     rdx_serial_init(g_want_serial);
     if (!g_gdi_display) g_scale = 1, g_resizable = 0;   /* scaling lives in the GDI presenter */
     rdx_registry_init();

@@ -26,7 +26,7 @@ recomp_func_t recomp_lookup_manual(uint32_t va) { (void)va; return NULL; }
  * tick. If the same function is still running with no calls, the game is
  * stuck in it; dump the most recent indirect calls by name once. Reading
  * these globals without the machine lock is racy but only for display.
- * Set NED_WATCHDOG=0 to turn it off. */
+ * Off unless NED_WATCHDOG=1: it is for finding hangs, and fills the log. */
 static DWORD WINAPI watchdog(LPVOID unused) {
     (void)unused;
     uint32_t last_calls = g_icall_count, last_func = 0;
@@ -130,7 +130,7 @@ int main(void) {
         return 3;
     }
     const char* wd = getenv("NED_WATCHDOG");
-    if (!wd || strcmp(wd, "0"))
+    if (wd && !strcmp(wd, "1"))
         CloseHandle(CreateThread(NULL, 0, watchdog, NULL, 0, NULL));
     WaitForSingleObject(t, INFINITE);
     DWORD code = 0;
