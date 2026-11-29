@@ -20,12 +20,17 @@ this repository.
   display's refresh rate; tested through the hospital hallway and into the
   next level. See [docs/PLAN.md](docs/PLAN.md).
 
+Linux is not supported yet. [docs/PROTON.md](docs/PROTON.md) is how to find out
+where the Windows build stops under Proton and what to capture when it does;
+[docs/LINUX-PORT.md](docs/LINUX-PORT.md) is the native port plan and its cost.
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `tools/is3extract.py` | InstallShield 3 `.Z` extractor (PKWARE DCL implode) |
 | `tools/ned_install.py` | disc -> game folder, `ned.ini`, `rdx_effects.reg` |
+| `tools/ned_repath.py` | rewrite a copied game folder's `ned.ini` paths for its new location |
 | `tools/run_lift.py` | lift `NITENED.EXE` with pcrecomp into `src/recomp/gen` (git-ignored), then add back-edge yields and apply overrides |
 | `src/main.c` | the native32 host (`nedrecomp.exe`) |
 | `src/fixes.c`, `src/overrides.txt` | import shims and function overrides |
@@ -36,6 +41,8 @@ this repository.
 | `docs/ANALYSIS.md` | how the retail exe starts, renders and loads, and why it fails on Windows 11 |
 | `docs/RETAIL.md` | interim recipe for the retail exe |
 | `docs/PLAN.md` | the recompilation plan and the fix list |
+| `docs/PROTON.md` | running the Windows build under Proton: what to copy, what to capture |
+| `docs/LINUX-PORT.md` | native Linux port plan: the `win32hle` host, the RDX DLLs, the cost |
 | `patches/` | NASM sources of the diagnostic patches used during analysis |
 
 ## Build
