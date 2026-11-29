@@ -17,10 +17,16 @@ renders and animates the intro/title screen, and stays up with no `[crash]`,
 `[exit]` or `[msg]` line over ~90 s. The fixed-address re-launch worked
 (`[bind] 0x00400000: 169 native, 0 guest, 31 shimmed, 0 unresolved`).
 
-That build is the harder case: WoW64 runs 32-bit Windows code on a 64-bit-only
-host, through the thunking layer where a vectored handler's `CONTEXT` fix-up is
-most likely to go wrong, and it still worked. Proton's traditional 32-bit Wine
-does not use that layer, so it should be at least as compatible.
+**The opposite direction matters more: Proton's traditional 32-bit Wine
+fails.** Proton GE 11-15 (Wine 11.0 Staging, the traditional 32-bit build, run
+with its `files/bin/wine`) reproduces the issue's instant exit:
+`[loader] 0x00400000+0x12C000 is already in use (allocation at 00330000)`, then
+`cannot map ...NITENED.EXE at 0x00400000`. The cause is the fixed base:
+`NITENED.EXE` must map at `0x00400000`, and traditional 32-bit Wine loads its
+builtin DLLs' 32-bit `.so` files from ~`0x00330000` upward in ~1 MB chunks, so
+`0x00400000` is already taken when the host runs. WoW64 Wine keeps that range
+free — that is why the WoW64 build works and Proton does not. Setting
+`NATIVE32_HELD=1` does not help; the range is gone either way.
 
 Two things that look alarming in the log and are not:
 
@@ -36,8 +42,26 @@ Two things that look alarming in the log and are not:
 
 Still open before this can be called Proton-compatible: a real play-through
 (keyboard/mouse, Smacker intro video, a level load into the hospital hallway,
-audio) — none of which a headless triage box can exercise. See
-[#1](https://github.com/FlapjackRetro/nightmare-ned-recomp/issues/1).
+audio) — none of which a headless triage box can exercise — and the address
+collision below. See [#1](https://github.com/FlapjackRetro/nightmare-ned-recomp/issues/1).
+
+## The Proton fix
+
+Two ways out, in order of preference:
+
+1. **Run under a WoW64 Wine** (the one path proven to work end to end here).
+   Any Wine 10/11 `amd64-wow64` build does it; for Steam, check whether the
+   Proton version in use ships a WoW64 build and select it.
+2. **Stop the host from importing so much before it can hold `0x00400000`.**
+   The host's static imports (`kernel32`, `user32`, `gdi32`, `advapi32`,
+   `ole32`, `winmm`, `dbghelp`) are what drag in enough Wine builtins to reach
+   `0x00400000` before `main`. If `nedrecomp.exe` imported only `kernel32` and
+   `LoadLibrary`'d the rest after reserving `0x00400000`, the fixed map would
+   win the race. That is a change in pcrecomp's `native32`, not this repo, and
+   is worth doing there for every recomp game that wants a low base.
+
+There is no `NATIVE32_HELD`/`.ini` switch that avoids it: the range is taken by
+Wine before the host's first instruction runs.
 
 The one dependency change this triage motivated: the host now links the
 VC/UCRT statically ([CMakeLists.txt](../CMakeLists.txt)), so a prefix without
