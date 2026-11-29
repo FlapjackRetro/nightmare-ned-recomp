@@ -16,6 +16,14 @@ project(NightmareNedRecomp VERSION 0.1.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 
+# Self-contained: link the VC/UCRT statically so nedrecomp.exe has no
+# VCRUNTIME140.dll / api-ms-win-crt-* dependency. Under Proton a prefix that
+# lacks the VC runtime fails before main ("Library VCRUNTIME140.dll not
+# found"), which reads as an instant exit with no window. (Wine 11 ships its
+# own vcruntime140/ucrtbase; older Proton wine may not. /MT removes the
+# question for every prefix.)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 set(PCRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../pcrecomp" CACHE PATH
     "Path to a checkout of https://github.com/sp00nznet/pcrecomp")
 get_filename_component(PCRECOMP_DIR "${PCRECOMP_DIR}" ABSOLUTE)

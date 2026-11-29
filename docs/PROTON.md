@@ -7,6 +7,42 @@ carry the Windows build to a Linux machine, watch where Proton stops, and
 decide from that whether the host needs a Wine fix or the project needs a
 native port ([LINUX-PORT.md](LINUX-PORT.md)).
 
+## Result (verified, 2026-11)
+
+The Windows build carried across and **launches under Wine**. On Ubuntu 26.04
+with Wine 11.23 `amd64-wow64` (Kron4ek's build, run with its `bin/wine`
+directly — no Steam, no i386 packages) `nedrecomp.exe` reaches its main
+window ("NightMare Ned (C) Disney Interactive 1997", 1280x960 at `Scale=2`),
+renders and animates the intro/title screen, and stays up with no `[crash]`,
+`[exit]` or `[msg]` line over ~90 s. The fixed-address re-launch worked
+(`[bind] 0x00400000: 169 native, 0 guest, 31 shimmed, 0 unresolved`).
+
+That build is the harder case: WoW64 runs 32-bit Windows code on a 64-bit-only
+host, through the thunking layer where a vectored handler's `CONTEXT` fix-up is
+most likely to go wrong, and it still worked. Proton's traditional 32-bit Wine
+does not use that layer, so it should be at least as compatible.
+
+Two things that look alarming in the log and are not:
+
+- **A `C0000005` fetch fault at `0x00446420`, repeatedly.** That is the game's
+  window procedure (`WndProc`), registered in `sub_445f70`. native32 maps the
+  guest's code non-executable on purpose, so every `DispatchMessageA` →
+  `WndProc` faults and the vectored handler redirects to the lifted code. One
+  fault per dispatched message is the normal Windows→guest callback path, on
+  Windows too (`NATIVE32_DEBUG_CHILD=1` names the same `sub_00446420`).
+- **`ICALL: unresolved VA 0x00467B10 from 0x0048F170`.** An indirect call to a
+  guest address that is not a lifted function entry; the lift prints it and
+  returns 0. Present on Windows as well.
+
+Still open before this can be called Proton-compatible: a real play-through
+(keyboard/mouse, Smacker intro video, a level load into the hospital hallway,
+audio) — none of which a headless triage box can exercise. See
+[#1](https://github.com/FlapjackRetro/nightmare-ned-recomp/issues/1).
+
+The one dependency change this triage motivated: the host now links the
+VC/UCRT statically ([CMakeLists.txt](../CMakeLists.txt)), so a prefix without
+`VCRUNTIME140.dll` no longer fails before `main`.
+
 ## What to carry over
 
 The build is not committed (`build/` and `src/recomp/gen` are git-ignored), so
@@ -76,7 +112,7 @@ it). The host also prints to stderr, which Steam keeps in the Proton log.
 | optional debug loop (`NATIVE32_DEBUG_CHILD=1`): `DebugActiveProcess`, `WaitForDebugEvent` | native32.c | only active when asked |
 | inline-asm SEH/TEB games: `fs:[0]`, `fs:[0x14]` pushed and restored around calls | native32.c | the lifted code's exception and unwind paths depend on a real TEB layout |
 | host linked at `0x60000000` with `/DYNAMICBASE:NO`; the game must own `0x400000` | [CMakeLists.txt](../CMakeLists.txt) | the game image must be free at its retail base |
-| dynamic VC/UCRT links (`VCRUNTIME140.dll`, `api-ms-win-crt-*`) | the exe's import table | a prefix without the VC runtime fails before `main` |
+| dynamic VC/UCRT links (`VCRUNTIME140.dll`, `api-ms-win-crt-*`) | the exe's import table | was: a prefix without the VC runtime fails before `main`; now linked static, see below |
 | real Intel RDX DLLs and `SMACKW32.DLL` execute MMX/x87 code | the game folder | Wine must run 1997 MMX DLLs; it usually does |
 | presents through `SetDIBitsToDevice` with the game's 8-bit palette | [src/fixes.c](../src/fixes.c) | unremarkable on Wine; a blank or wrongly coloured window starts here |
 
@@ -92,8 +128,9 @@ it). The host also prints to stderr, which Steam keeps in the Proton log.
 3. **Name the exception.** Add `NATIVE32_DEBUG_CHILD=1`; the debug loop prints
    `[debug] exception <code> at <addr> (first/second chance) in sub_<VA>`, which
    names the lifted function a crash lands in.
-4. **Missing runtime.** If the Proton log says `Library VCRUNTIME140.dll not
-   found` (or an `api-ms-win-crt-*`), install it into the prefix:
+4. **Missing runtime.** (Now static-linked after a rebuild: skip.) With an old
+   `nedrecomp.exe`, if the Proton log says `Library VCRUNTIME140.dll not found`
+   (or an `api-ms-win-crt-*`), install it into the prefix:
    `protontricks <appid> vcrun2022`.
 5. **Watchdog.** `NED_WATCHDOG=1` logs the lifted function every 2 s; for a
    window that appears and hangs rather than exits.

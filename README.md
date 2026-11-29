@@ -20,9 +20,10 @@ this repository.
   display's refresh rate; tested through the hospital hallway and into the
   next level. See [docs/PLAN.md](docs/PLAN.md).
 
-Linux is not supported yet. [docs/PROTON.md](docs/PROTON.md) is how to find out
-where the Windows build stops under Proton and what to capture when it does;
-[docs/LINUX-PORT.md](docs/LINUX-PORT.md) is the native port plan and its cost.
+Linux: the Windows build has been observed to launch under Wine 11.23 (WoW64)
+and render its intro — see [docs/PROTON.md](docs/PROTON.md) for the result and
+what is still unverified. A native build does not exist;
+[docs/LINUX-PORT.md](docs/LINUX-PORT.md) is the port plan and its cost.
 
 ## Layout
 
