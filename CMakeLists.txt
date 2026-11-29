@@ -1,8 +1,12 @@
 # Nightmare Ned recomp: NITENED.EXE lifted by pcrecomp, hosted by native32.
 #
 #   python tools\run_lift.py ..\pcrecomp ..\nightned\game\NITENED.EXE
-#   cmake -B build -G "Visual Studio 17 2022" -A Win32 -DPCRECOMP_DIR=../pcrecomp
+#   cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
 #   cmake --build build --config Release
+#
+# pcrecomp is read from ../pcrecomp unless -DPCRECOMP_DIR=<absolute path> is
+# given; a relative one is resolved from the build directory. The README's
+# Build section is the full from-nothing recipe.
 #
 # Then copy build\Release\nedrecomp.exe into the game folder and run it there.
 # native32 is MSVC x86 only (its native bridge is inline asm).

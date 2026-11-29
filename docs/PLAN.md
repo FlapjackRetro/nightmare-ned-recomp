@@ -55,9 +55,13 @@ native calls. Two consequences:
 
 ### Building
 
+The README's [Build](../README.md#build) section has the prerequisites and the
+first-build order (game folder, then lift, then CMake). Once a game folder
+exists, from the repository root with pcrecomp checked out at `..\pcrecomp`:
+
 ```
-python tools\run_lift.py ..\pcrecomp ..\nightned\game\NITENED.EXE
-cmake -B build -G "Visual Studio 17 2022" -A Win32 -DPCRECOMP_DIR=../pcrecomp
+python tools\run_lift.py ..\pcrecomp C:\Games\NightmareNed\NITENED.EXE
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
 cmake --build build --config Release
 ```
 

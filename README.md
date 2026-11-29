@@ -38,28 +38,119 @@ this repository.
 | `docs/PLAN.md` | the recompilation plan and the fix list |
 | `patches/` | NASM sources of the diagnostic patches used during analysis |
 
-## Quick start
+## Build
 
-1. Build `nedrecomp.exe` (needs a pcrecomp checkout beside this repo and
-   Visual Studio 2022 with C++), from a Developer PowerShell:
+`nedrecomp.exe` is `NITENED.EXE` statically recompiled to C by pcrecomp and
+run on the native32 host. The lifted C is a derivative of the game, so it is
+not in this repository: a build starts by making it from your own disc. From
+nothing to a running build is the five steps below, a couple of minutes on a
+desktop once the tools are installed, most of it waiting on the disc copy.
 
-   ```
-   python tools\run_lift.py ..\pcrecomp D:\path\to\NITENED.EXE
-   cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
-   cmake --build build --config Release
-   ```
+### What you need
 
-   `run_lift.py` needs a `NITENED.EXE` to lift; step 2 makes one, so on a
-   first build run step 2, then step 1 against `GAME\NITENED.EXE`, then
-   step 2 again.
+| Thing | Notes |
+|---|---|
+| Windows 10 or 11, 64-bit | Windows only today: native32 forwards the game's imports to the real Win32 API |
+| Visual Studio 2022 with the "Desktop development with C++" workload | MSVC v143 **x86** and a Windows 10/11 SDK. The IDE is not needed; Build Tools will do |
+| CMake 3.20 or newer | VS 2022 ships one. Use a Developer PowerShell so `cmake`, `cl` and `msbuild` are on `PATH`: Start menu, "Developer PowerShell for VS 2022"; for Build Tools, `...\BuildTools\Common7\Tools\Launch-VsDevShell.ps1` |
+| Python 3.10 or newer, plus `capstone` | pcrecomp's disassembler: `pip install capstone`. `pefile` is optional, pcrecomp has its own PE reader |
+| a pcrecomp checkout | next to this repository, as `pcrecomp` (step 1) |
+| the Nightmare Ned disc | CD or ISO. Nothing is downloaded |
 
-2. Build the game folder from your disc (D: here):
+### 1. Put pcrecomp beside this repository
 
-   ```
-   python tools\ned_install.py D:\ C:\Games\NightmareNed
-   ```
+```
+git clone https://github.com/sp00nznet/pcrecomp ..\pcrecomp
+pip install capstone
+```
 
-3. Run `C:\Games\NightmareNed\nedrecomp.exe`.
+The build looks for `../pcrecomp` by default; step 4 says how to point it
+somewhere else.
+
+### 2. Build the game folder from your disc
+
+`tools/ned_install.py` reads the disc itself, because the disc's 16-bit
+InstallShield 3 setup cannot start on 64-bit Windows. Give it the disc's drive
+letter, or a folder holding the disc's files, but **not** an `.iso` path. To
+use an ISO, mount it first (double-click it in Explorer) and pass the new
+drive letter, or extract it to a folder with 7-Zip and pass that folder.
+
+```
+python tools\ned_install.py D:\ C:\Games\NightmareNed
+```
+
+That writes `NITENED.EXE`, the RDX DLLs, `ned.ini`, `rdx_effects.reg` and the
+`Data\`, `Sound\`, `Video\` and `Save\` folders. On a first build it ends with
+"nedrecomp.exe not found", which is expected: there is nothing to copy in yet.
+
+### 3. Lift the game
+
+```
+python tools\run_lift.py ..\pcrecomp C:\Games\NightmareNed\NITENED.EXE
+```
+
+This runs pcrecomp's translator over `NITENED.EXE` (about 3,000 functions) into
+`src/recomp/gen`, then post-processes that C: back-edge yields, without which
+the first level load deadlocks, and the function overrides listed in
+`src/overrides.txt`. It takes a few seconds and ends with a line like
+
+```
+[postlift] 2800 back-edge yields added, 2 override(s) applied
+```
+
+`src/recomp/gen` is git-ignored. After editing `src/overrides.txt`, re-run only
+the post-processing, no lifting:
+
+```
+python tools\run_lift.py --post-only
+```
+
+### 4. Build
+
+From a Developer PowerShell in the repository root:
+
+```
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+cmake --build build --config Release
+```
+
+- `-A Win32` is required: native32's bridge is inline x86 asm, and CMakeLists
+  refuses a 64-bit build rather than failing later.
+- pcrecomp comes from `../pcrecomp`. If yours is elsewhere, pass an absolute
+  path, `-DPCRECOMP_DIR=C:\src\pcrecomp`. A relative path is resolved from the
+  build directory, so on the line above `-DPCRECOMP_DIR=..\pcrecomp` would mean
+  `build\..\pcrecomp`, not the repository's sibling.
+- The result is `build\Release\nedrecomp.exe`, a 32-bit Windows program.
+
+### 5. Run it
+
+```
+copy build\Release\nedrecomp.exe C:\Games\NightmareNed\
+C:\Games\NightmareNed\nedrecomp.exe
+```
+
+Or rebuild the game folder with the exe in place, one command:
+
+```
+python tools\ned_install.py D:\ C:\Games\NightmareNed --exe build\Release\nedrecomp.exe
+```
+
+Run it from the game folder: it reads `ned.ini` from beside itself, and needs
+no admin rights (the RDX effect keys go to `HKCU`, not `HKLM`).
+
+### If a step stops early
+
+| Message | What it means |
+|---|---|
+| `pcrecomp not found at ...` | no checkout beside the repository, or a wrong `-DPCRECOMP_DIR` |
+| `No lifted code in src/recomp/gen` | step 3 has not run |
+| `src/recomp/gen has not been post-processed` | run `python tools\run_lift.py --post-only` |
+| `Build with MSVC for 32-bit x86` | `-A Win32` is missing, or CMake found another compiler |
+| `does not look like the Nightmare Ned disc` | the `.iso` path, or a folder without `data\DATA32.Z` |
+| `ModuleNotFoundError: No module named 'capstone'` | `pip install capstone` with the same Python that runs the tools |
+| `python: can't open file ...\run_lift.py` | run the commands from the repository root |
+
+## Settings
 
 Settings are in the `[nedrecomp]` section of the game folder's `ned.ini`:
 

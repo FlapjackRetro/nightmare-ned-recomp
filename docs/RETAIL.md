@@ -4,7 +4,8 @@ Until the recompiled build exists, the retail `NITENED.EXE` runs on Windows 11
 like this. It still crashes now and then on level load; see
 [ANALYSIS.md](ANALYSIS.md#the-level-load-crash). The recomp fixes that.
 
-1. Build the game folder from your disc:
+1. Build the game folder from your disc (mount the ISO first if that is what
+   you have: the installer takes a drive or a folder, not an `.iso`):
    `python tools\ned_install.py D:\ C:\Games\NightmareNed`
 2. Copy `C:\Games\NightmareNed\ned.ini` to `C:\Windows\ned.ini` (admin).
 3. Import `C:\Games\NightmareNed\rdx_effects.reg` (admin).
