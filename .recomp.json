@@ -1,0 +1,25 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Nightmare Ned",
+  "wikidata": "Q118526516",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "revision": "1.00",
+    "sha1": "419cab9cd72323ee27c16aee2b259cd0d9bb094e"
+  },
+  "project": "Nightmare Ned recomp",
+  "status": "in-progress",
+  "targets": ["Windows"],
+  "toolchain": "Pcrecomp",
+  "approach": "Static recompilation of NITENED.EXE with pcrecomp, hosted by native32; Intel RDX renders through GDI",
+  "maintainers": [
+    { "name": "FlapjackRetro", "link": "https://github.com/FlapjackRetro" }
+  ],
+  "launchers": [
+    { "path": "tools/ned_install.py", "format": "python" }
+  ],
+  "help": ["A full playthrough on Windows 11"],
+  "notes": "Runs on Windows 11 as nedrecomp.exe: NITENED.EXE statically recompiled with pcrecomp, hosted by native32. Stable frame pacing and level loads; no cnc-ddraw, no 8-bit display mode, no registry import, no admin. tools/ned_install.py builds the game folder from your own disc, since the disc's 16-bit InstallShield setup cannot run on 64-bit Windows. Opt-in smooth motion with Interpolate=1. Next: a full playthrough, then lifting the Intel RDX DLLs (docs/PLAN.md)."
+}
