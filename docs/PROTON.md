@@ -7,27 +7,26 @@ carry the Windows build to a Linux machine, watch where Proton stops, and
 decide from that whether the host needs a Wine fix or the project needs a
 native port ([LINUX-PORT.md](LINUX-PORT.md)).
 
-## Result (verified, 2026-11)
+## Verified launch results
 
-The Windows build carried across and **launches under Wine**. On Ubuntu 26.04
-with Wine 11.23 `amd64-wow64` (Kron4ek's build, run with its `bin/wine`
-directly — no Steam, no i386 packages) `nedrecomp.exe` reaches its main
-window ("NightMare Ned (C) Disney Interactive 1997", 1280x960 at `Scale=2`),
-renders and animates the intro/title screen, and stays up with no `[crash]`,
-`[exit]` or `[msg]` line over ~90 s. The fixed-address re-launch worked
-(`[bind] 0x00400000: 169 native, 0 guest, 31 shimmed, 0 unresolved`).
+**GE-Proton11-15, Ubuntu 24.04.5 (2026-12-01).** Running GE's Wine directly
+in WoW64 mode, the host reserved and committed the retail image at
+`0x00400000`. The Disney Interactive intro animated in the 1280×960 client
+area at `Scale=2`, confirmed by capturing different frames two seconds apart.
+For that configuration see [Launching](#launching). If the window opens solid
+blue, see [Solid blue window](#solid-blue-window).
 
-**The opposite direction matters more: Proton's traditional 32-bit Wine
-fails.** Proton GE 11-15 (Wine 11.0 Staging, the traditional 32-bit build, run
-with its `files/bin/wine`) reproduces the issue's instant exit:
-`[loader] 0x00400000+0x12C000 is already in use (allocation at 00330000)`, then
-`cannot map ...NITENED.EXE at 0x00400000`. The cause is the fixed base:
-`NITENED.EXE` must map at `0x00400000`, and traditional 32-bit Wine reserves
-three 1 MB thread stacks at `0x00130000`, `0x00230000` and `0x00330000` during
-process start; the last one spans `0x00330000–0x0042ffff` and covers the game's
-base. WoW64 Wine keeps that range free — that is why the WoW64 build works and
-Proton does not. Setting `NATIVE32_HELD=1` does not help; the range is gone
-either way.
+In the same GE release and prefix, the traditional 32-bit launch exited with
+code 2. The trace showed three 1 MiB reservations starting at `0x00130000`,
+`0x00230000` and `0x00330000`. The last spans `0x00330000–0x0042FFFF`,
+overlapping the base of `NITENED.EXE`. Both the normal launch and the run with
+`NATIVE32_HELD=1` reported `0x00400000+0x12C000 is already in use (allocation
+at 00330000)`.
+
+**Standalone Wine, Ubuntu 26.04 (2026-11).** Kron4ek's Wine 11.23
+`amd64-wow64` also launched the game directly. It rendered the intro/title
+screen and stayed up for about 90 seconds. The host reported
+`[bind] 0x00400000: 169 native, 0 guest, 31 shimmed, 0 unresolved`.
 
 Two things that look alarming in the log and are not:
 
@@ -41,35 +40,17 @@ Two things that look alarming in the log and are not:
   guest address that is not a lifted function entry; the lift prints it and
   returns 0. Present on Windows as well.
 
-Still open before this can be called Proton-compatible: a real play-through
-(keyboard/mouse, Smacker intro video, a level load into the hospital hallway,
-audio) — none of which a headless triage box can exercise — and the address
-collision below. See [#1](https://github.com/FlapjackRetro/nightmare-ned-recomp/issues/1).
+Keyboard and mouse input, audio, and loading a level into the hospital hallway
+still need a play-through. [Issue #1](https://github.com/FlapjackRetro/nightmare-ned-recomp/issues/1)
 
-## The Proton fix
+## Why traditional 32-bit Wine exits
 
-`0x00400000` is not taken by a DLL: it is taken by Wine itself. A
-`WINEDEBUG=+virtual` trace of the process start shows the three 1 MB
-thread-stack reservations above being made before the first builtin `.so` is
-mapped and before `main`. They are not the host's imports, so there is nothing
-the host can `VirtualAlloc` first to win the race. That rules out the obvious
-native32 fix (import only `kernel32`, then `LoadLibrary` the rest): it would
-still meet three already-reserved stacks.
-
-The working routes are:
-
-1. **Run under a WoW64 Wine** — the path proven to work end to end here; Wine
-   10/11 `amd64-wow64` keeps the 32-bit address space laid out so `0x00400000`
-   stays free.
-2. **Move the stacks in Wine.** Wine's preloader/loader places those stacks; a
-   Wine change, or a custom preloader that reserves `0x00400000` before
-   `wine_init`, would free the base for every low-based recomp game. That is
-   Wine work, not this repository's.
-3. **The native Linux port** ([LINUX-PORT.md](LINUX-PORT.md)) sidesteps Wine
-   entirely, at the cost documented there.
-
-`NATIVE32_HELD=1` does not help: the range is gone before the host's first
-instruction runs.
+Wine reserves the overlapping stack space before the host reaches `main`.
+Delaying DLL imports or skipping the host's re-launch leaves that reservation
+in place. GE's WoW64 mode keeps the range free. Changing stack placement in
+Wine is another possible approach for traditional 32-bit mode. The
+[native Linux port plan](LINUX-PORT.md) describes the separate work needed to
+run without Wine.
 
 The one dependency change this triage motivated: the host now links the
 VC/UCRT statically ([CMakeLists.txt](../CMakeLists.txt)), so a prefix without
@@ -78,17 +59,17 @@ VC/UCRT statically ([CMakeLists.txt](../CMakeLists.txt)), so a prefix without
 ## What to carry over
 
 The build is not committed (`build/` and `src/recomp/gen` are git-ignored), so
-copy it across; the Linux workspace has nothing to rebuild it with.
+provide a built Windows executable and the game files from your own disc.
 
 | What | Where it comes from | Size |
 |---|---|---|
 | `nedrecomp.exe` | `build\Release\nedrecomp.exe` after the README's Build steps | 10.8 MB |
 | the game folder | `python tools\ned_install.py D:\ C:\Games\NightmareNed --exe build\Release\nedrecomp.exe` | ~430 MB |
 
-Build the game folder **on Windows**, then copy the whole directory. `ned.ini`
-holds absolute Windows paths ([tools/ned_install.py](../tools/ned_install.py)),
-so a folder made by Linux's Python would point at `/home/...` and the game
-would find no data. The disc image is not needed on the Linux side.
+You can copy an installed game directory from Windows or run
+`tools/ned_install.py` against an extracted disc on Linux. In either case,
+[rewrite the paths in `ned.ini`](#point-nedini-at-the-folders-new-home)
+for the final game location.
 
 The exe opens everything beside itself: `NITENED.EXE`, `ned.ini`, the Intel RDX
 DLLs (`dmix.dll`, `Dino2d.dll`, `dinoav.dll`, `rdxam.dll`, `rdxmmx.dll`,
@@ -116,24 +97,84 @@ python3 tools/ned_repath.py 'C:\Games\NightmareNed'
 
 ## Launching
 
-Inside Steam, as in the issue: **Add a Non-Steam Game** → `nedrecomp.exe`, then
-set its launch options:
+### Direct launch with GE-Proton11-15 (verified)
 
-```
-PROTON_LOG=1 %command%
+On the test machine, run `~/repos/nightmare-ned-game/play.sh` from any
+terminal. This local launcher uses the game and runtime directories below.
+For another installation, adjust the paths to your game, extracted
+[GE-Proton11-15 x86_64 release](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-15),
+and dedicated Wine prefix. Keep the runtime and prefix in a persistent
+directory so the same command works after a reboot.
+
+```bash
+game="$HOME/repos/nightmare-ned-game"
+runtime_dir="$HOME/repos/nightmare-ned-runtime"
+ge="$runtime_dir/GE-Proton11-15-x86_64/files"
+
+export WINEARCH=wow64
+export WINEPREFIX="$runtime_dir/prefix"
+export WINEDLLPATH="$ge/lib/vkd3d:$ge/lib/wine"
+export LD_LIBRARY_PATH="$ge/lib/x86_64-linux-gnu:$ge/lib/i386-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export WINEDLLOVERRIDES=winemenubuilder.exe=d
+
+cd "$game" && "$ge/bin/wine" ./nedrecomp.exe
 ```
 
-Environment variables go in the same line, before `%command%`. Outside Steam,
-run it with the Proton build of Wine, from the game folder:
+Wine initializes the prefix on first use. The host writes `nedrecomp.log`
+beside the executable. Look for the animated Disney Interactive logo to
+confirm that the game is drawing frames.
 
-```
-# Proton's own wine, version as installed
-~/.steam/steam/steamapps/common/"Proton 9.0"/dist/bin/wine nedrecomp.exe
+### Steam launch option
+
+Add `nedrecomp.exe` as a non-Steam game. Under **Properties → Compatibility**,
+select **GE-Proton11-15**. Under **General → Launch Options**, enter:
+
+```text
+PROTON_USE_WOW64=1 PROTON_LOG=1 %command%
 ```
 
-Two files are written: `nedrecomp.log` in the game folder (the host's own log)
-and `~/steam-<appid>.log` (Proton's, with `PROTON_LOG=1`; `PROTON_LOG_DIR` moves
-it). The host also prints to stderr, which Steam keeps in the Proton log.
+GE's launcher translates `PROTON_USE_WOW64=1` to `WINEARCH=wow64` on x86_64.
+The verified run above used GE's Wine directly. The Steam launch path still
+needs a test. With logging enabled, Steam writes `~/steam-<appid>.log`.
+
+### Solid blue window
+
+If the window opens but stays solid blue, check the window metrics in the
+**prefix used to launch the game**. In the reproduced case, the game kept
+opening movies and drawing frames. Wine reported a client area zero pixels
+tall because the title-bar height had become 5,434,094 pixels.
+
+Close the game. For a direct launch, use the environment variables from the
+direct-launch example in the same terminal. For Steam, point `WINEPREFIX` at
+the shortcut's actual `steamapps/compatdata/<appid>/pfx` and `ge` at the
+selected GE installation's `files` directory. Inspect these three string values:
+
+```bash
+key='HKCU\Control Panel\Desktop\WindowMetrics'
+for name in CaptionHeight MenuHeight SmCaptionHeight; do
+    "$ge/bin/wine" reg query "$key" /v "$name"
+done
+```
+
+| Value | Observed in the blue-window prefix | GE-Proton11-15 default |
+|---|---:|---:|
+| `CaptionHeight` | 5434094 | 25 |
+| `MenuHeight` | 10867998 | 18 |
+| `SmCaptionHeight` | 5434094 | 17 |
+
+If you find those oversized values, restore the defaults from GE's
+`files/share/default_pfx/user.reg` in that prefix:
+
+```bash
+"$ge/bin/wine" reg add "$key" /v CaptionHeight   /t REG_SZ /d 25 /f
+"$ge/bin/wine" reg add "$key" /v MenuHeight      /t REG_SZ /d 18 /f
+"$ge/bin/wine" reg add "$key" /v SmCaptionHeight /t REG_SZ /d 17 /f
+"$ge/bin/wineserver" -w
+```
+
+The last command waits for programs using that prefix to exit. Relaunch the
+game with WoW64 enabled. Restoring these values brought back the animated
+intro with the original executable and the same `Scale=2` setting.
 
 ## Where the host leans on Windows
 
@@ -150,8 +191,10 @@ it). The host also prints to stderr, which Steam keeps in the Proton log.
 
 ## Experiments, in order
 
-1. **Baseline.** Launch as above, capture both logs, note the exit code. An
-   instant silent exit with no window is the expected failure to explain.
+1. **Baseline.** To reproduce the traditional 32-bit failure with GE's Wine
+   directly, use the direct-launch environment above and run
+   `env -u WINEARCH "$ge/bin/wine" ./nedrecomp.exe` from the game folder.
+   Record the exit code and compare the log with the WoW64 run.
 2. **Skip the re-launch.** Set `NATIVE32_HELD=1` in the launch options. The
    host then maps the game at `0x400000` in its own process
    ([native32.c:412](https://github.com/sp00nznet/pcrecomp/blob/main/runtime/native32/native32.c#L412-L415)).
@@ -172,7 +215,7 @@ it). The host also prints to stderr, which Steam keeps in the Proton log.
 | Line | Meaning | Next |
 |---|---|---|
 | `[native32] cannot start the host again (error N)` | the self re-launch failed | try `NATIVE32_HELD=1`; report N |
-| `[native32] 0x... is taken at process start` | the fixed reservation failed | `NATIVE32_HELD=1`, then a host change |
+| `[native32] 0x... is taken at process start` | the fixed reservation failed | enable [GE-Proton WoW64 mode](#launching) |
 | `[module] LoadLibraryA("..."): not found` | a game DLL did not load | check the file is beside the exe, and its arch |
 | `[bind] ... unresolved` | an import the host could not resolve | paste the block |
 | `err:module:import_dll Library ... not found` | Wine-level missing DLL | `protontricks ... vcrun2022` |
@@ -189,8 +232,5 @@ result of experiment 2 (`NATIVE32_HELD=1`).
 
 ## If it runs
 
-A window at 640x480 scaled 2x, the Disney intro, then the main menu, is a
-working launch. Check next: keyboard and mouse, the intro video (Smacker), a
-level load into the hospital hallway, and audio — then the same host can be
-called Proton-compatible, with the remaining gaps listed rather than fixed
-speculatively.
+Watch for motion in the Disney intro and continue to the main menu. Then test
+keyboard and mouse, audio, and a level load into the hospital hallway.
